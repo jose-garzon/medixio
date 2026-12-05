@@ -59,6 +59,10 @@ def _readable_document(mimetype: str) -> bool:
     return mimetype.split(";")[0].strip() in _DOCUMENT_TYPES
 
 
+class ChannelNotReady(RuntimeError):
+    pass
+
+
 class NeonizeChannel:
     """Unofficial WhatsApp multi-device client. Pair once by scanning the QR in logs."""
 
@@ -67,7 +71,18 @@ class NeonizeChannel:
         self.client = NewAClient(session_db)
         self.connected = asyncio.Event()
 
+    @property
+    def ready(self) -> bool:
+        """Connected AND paired. `connected` alone can stay set after the device
+        JID is gone (logged out / wiped session), so ask whatsmeow too."""
+        try:
+            return self.connected.is_set() and bool(self.client.is_logged_in)
+        except Exception:
+            return False
+
     async def send_text(self, jid: str, text: str) -> None:
+        if not self.ready:
+            raise ChannelNotReady("whatsapp not logged in: re-pair by scanning QR")
         with obs().timer("whatsapp.send", source="proactive"):
             await self.client.send_message(_jid_from_string(jid), text)
 

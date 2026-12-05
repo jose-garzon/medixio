@@ -41,12 +41,19 @@ def _db() -> Check:
     return Check("database", "ok", "reachable, integrity ok")
 
 
+def whatsapp_ready(channel: Any) -> bool:
+    ready = getattr(channel, "ready", None)
+    if ready is not None:
+        return bool(ready)
+    connected = getattr(channel, "connected", None)
+    return connected is not None and connected.is_set()
+
+
 def _whatsapp(channel: Any) -> Check:
     if not get_settings().whatsapp_enabled:
         return Check("whatsapp", "ok", "disabled by config")
-    connected = getattr(channel, "connected", None)
-    if connected is not None and connected.is_set():
-        return Check("whatsapp", "ok", "connected")
+    if whatsapp_ready(channel):
+        return Check("whatsapp", "ok", "connected and logged in")
     return Check("whatsapp", "fail", "not connected (pair QR or check ban/network)")
 
 

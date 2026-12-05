@@ -1,6 +1,6 @@
 from typing import Annotated, Any
 
-from fastapi import APIRouter, Depends, Header, HTTPException, Query, Request
+from fastapi import APIRouter, Depends, Header, HTTPException, Query, Request, Response
 from pydantic import BaseModel
 from sqlalchemy import text
 from sqlmodel import Session, func, select
@@ -11,6 +11,7 @@ from medixio.config import get_settings
 from medixio.db import get_session
 from medixio.handler import handle
 from medixio.modules.patients.models import Patient
+from medixio.observability.checks import whatsapp_ready
 from medixio.observability.routes import router as obs_router
 from medixio.scheduler import dispatch_due
 from medixio.shared.time import utcnow
@@ -21,14 +22,16 @@ SessionDep = Annotated[Session, Depends(get_session)]
 
 
 @router.get("/health")
-def health(session: SessionDep, request: Request) -> dict[str, Any]:
+def health(session: SessionDep, request: Request, response: Response) -> dict[str, Any]:
+    """503 when WhatsApp is enabled but not logged in, so Docker marks it unhealthy."""
     session.connection().execute(text("SELECT 1"))
+    if not get_settings().whatsapp_enabled:
+        return {"status": "ok", "whatsapp": "disabled"}
     channel = getattr(request.app.state, "channel", None)
-    connected = getattr(channel, "connected", None)
-    return {
-        "status": "ok",
-        "whatsapp": "connected" if connected and connected.is_set() else "disconnected",
-    }
+    if whatsapp_ready(channel):
+        return {"status": "ok", "whatsapp": "connected"}
+    response.status_code = 503
+    return {"status": "fail", "whatsapp": "not logged in"}
 
 
 def require_admin(
